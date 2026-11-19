@@ -333,34 +333,106 @@ function initScrollUI() {
 /* =========================================================
  * 8. 스크롤 등장 효과
  * ========================================================= */
+/* 사용자가 '동작 줄이기'를 켰는지 확인합니다 */
+function prefersReducedMotion() {
+  return window.matchMedia &&
+         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function initReveal() {
   const items = document.querySelectorAll('.reveal');
   if (!items.length) return;
 
-  if (!('IntersectionObserver' in window)) {
+  if (!('IntersectionObserver' in window) || prefersReducedMotion()) {
     items.forEach(function (el) { el.classList.add('is-in'); });
     return;
   }
+
+  /* 같은 줄에 나란히 있는 요소들은 0.09초씩 차례로 나타나게 합니다 */
   const io = new IntersectionObserver(function (entries) {
-    entries.forEach(function (entry) {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('is-in');
-        io.unobserve(entry.target);
+    const shown = entries.filter(function (e) { return e.isIntersecting; });
+    shown.forEach(function (entry, i) {
+      const el = entry.target;
+      if (!el.hasAttribute('data-delay') && shown.length > 1) {
+        el.style.transitionDelay = (i * 0.09).toFixed(2) + 's';
       }
+      el.classList.add('is-in');
+      io.unobserve(el);
     });
-  }, { threshold: 0.12, rootMargin: '0px 0px -40px' });
+  }, { threshold: 0.1, rootMargin: '0px 0px -60px' });
 
   items.forEach(function (el) { io.observe(el); });
+
+  /* .reveal 이 아닌 헤어라인도 화면에 들어오면 그어지도록 */
+  document.querySelectorAll('.section-head--rule').forEach(function (el) {
+    if (el.classList.contains('reveal')) return;
+    io.observe(el);
+  });
+}
+
+/* =========================================================
+ * 8-B. 첫 화면 등장
+ * ========================================================= */
+function initHero() {
+  const hero = document.querySelector('.hero--photo');
+  if (!hero) return;
+
+  const start = function () {
+    requestAnimationFrame(function () { hero.classList.add('is-ready'); });
+  };
+
+  const bg = hero.querySelector('.hero__bg');
+  /* 배경 사진이 준비된 뒤에 글자가 올라오게 합니다 */
+  if (bg && !bg.complete) {
+    bg.addEventListener('load', start, { once: true });
+    bg.addEventListener('error', start, { once: true });
+    setTimeout(start, 1200);          /* 사진이 늦어도 계속 진행 */
+  } else {
+    start();
+  }
 }
 
 /* =========================================================
  * 9. 숫자 카운트업 (data-count="1200")
  * ========================================================= */
-/* 숫자는 애니메이션 없이 바로 표시합니다 (기관 자료는 값이 먼저 보이는 편이 낫습니다) */
+/* 화면에 들어오면 0부터 값까지 0.9초 동안 올라갑니다.
+   '동작 줄이기'를 켰거나 관찰이 안 되면 값을 바로 보여줍니다.     */
 function initCounters() {
-  document.querySelectorAll('[data-count]').forEach(function (el) {
-    el.textContent = Number(el.dataset.count).toLocaleString('ko-KR');
-  });
+  const items = document.querySelectorAll('[data-count]');
+  if (!items.length) return;
+
+  const show = function (el, n) {
+    el.textContent = Number(n).toLocaleString('ko-KR');
+  };
+
+  if (!('IntersectionObserver' in window) || prefersReducedMotion()) {
+    items.forEach(function (el) { show(el, el.dataset.count); });
+    return;
+  }
+
+  const run = function (el) {
+    const target = Number(el.dataset.count) || 0;
+    const dur = 900;
+    const t0 = performance.now();
+    const step = function (now) {
+      const p = Math.min((now - t0) / dur, 1);
+      const eased = 1 - Math.pow(1 - p, 3);       /* 끝에서 부드럽게 감속 */
+      show(el, Math.round(target * eased));
+      if (p < 1) requestAnimationFrame(step);
+      else show(el, target);
+    };
+    requestAnimationFrame(step);
+  };
+
+  const io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      run(entry.target);
+      io.unobserve(entry.target);
+    });
+  }, { threshold: 0.4 });
+
+  items.forEach(function (el) { show(el, 0); io.observe(el); });
 }
 
 /* =========================================================
@@ -519,6 +591,7 @@ document.addEventListener('DOMContentLoaded', function () {
   initLang();
   initNav();
   initScrollUI();
+  initHero();
   initReveal();
   initCounters();
   initAccordion();
